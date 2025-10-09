@@ -309,8 +309,8 @@ st.sidebar.header("⚙️ Configuration")
 st.sidebar.subheader("🧠 Model Settings")
 checkpoint_path = st.sidebar.text_input(
     "Checkpoint Path",
-    value="runs_esrgan_us/ckpts/esrgan_final.pt",
-    help="Path to the trained ESRGAN model checkpoint"
+    value="models/esrgan_final.pt",
+    help="Path to the trained ESRGAN model checkpoint (.pt). If empty I'll search common locations."
 )
 
 nf = st.sidebar.number_input("Number of Filters (nf)", value=48, min_value=16, max_value=128, step=16,
@@ -341,14 +341,48 @@ show_histogram = st.sidebar.checkbox("Show Histogram Analysis", value=False)
 device = torch.device('cuda' if use_gpu and torch.cuda.is_available() else 'cpu')
 st.sidebar.info(f"🖥️ Device: **{device}**")
 
-# Load model
-if not Path(checkpoint_path).exists():
-    st.error(f"❌ Checkpoint not found: `{checkpoint_path}`")
-    st.info("Please ensure the checkpoint file exists or update the path in the sidebar.")
+def resolve_checkpoint_path(user_path: str):
+    """Resolve checkpoint path with fallbacks.
+    Order:
+      1. Explicit user path (if provided and exists)
+      2. models/esrgan_final.pt
+      3. runs_esrgan_us/ckpts/esrgan_final.pt
+      4. esrgan_final.pt in CWD
+    Returns (path, tried_paths)
+    """
+    tried = []
+    if user_path and user_path.strip():
+        p = Path(user_path.strip())
+        tried.append(str(p))
+        if p.exists():
+            return str(p), tried
+    # fallbacks
+    candidates = [
+        Path("models/esrgan_final.pt"),
+        Path("runs_esrgan_us/ckpts/esrgan_final.pt"),
+        Path("esrgan_final.pt"),
+    ]
+    for c in candidates:
+        tried.append(str(c))
+        if c.exists():
+            return str(c), tried
+    return None, tried
+
+resolved_path, tried_paths = resolve_checkpoint_path(checkpoint_path)
+
+if not resolved_path:
+    st.error("❌ Could not locate a model checkpoint.")
+    with st.expander("Paths searched"):
+        for p in tried_paths:
+            st.write(f"🛑 {p}")
+    st.info("Add a checkpoint (e.g. copy to models/esrgan_final.pt) or provide a valid path in the sidebar.")
     st.stop()
 
-with st.spinner("Loading ESRGAN model..."):
-    model, result = load_model(checkpoint_path, device, nf=nf, nb=nb)
+if Path(checkpoint_path).expanduser().resolve() != Path(resolved_path).resolve():
+    st.sidebar.warning(f"Using fallback checkpoint: {resolved_path}")
+
+with st.spinner(f"Loading ESRGAN model from: {resolved_path}"):
+    model, result = load_model(resolved_path, device, nf=nf, nb=nb)
 
 if model is None:
     st.error(f"❌ Failed to load model: {result}")
